@@ -419,10 +419,12 @@ export function paginateFromMeasureContainer(
   const topPage1Mm = metrics.page1TopOffsetMm;
   const topPageNMm = Math.max(metrics.borderInsetMm + 3.5, settings.topPageMarginMm);
   const bottomMarginMm = Math.max(metrics.borderInsetMm + 3.5, settings.bottomPageMarginMm);
+  // 4mm safety buffer during measurement prevents last-line clipping from sub-pixel font rounding.
+  const effectiveBottomMarginMm = bottomMarginMm + 4;
   const resultBottomMm = Math.max(metrics.borderInsetMm + 4, settings.resultBottomSpacingMm);
 
-  const page1CapacityPx = (metrics.pageHeightMm - topPage1Mm - bottomMarginMm) * MM_TO_PX;
-  const pageNCapacityPx = (metrics.pageHeightMm - topPageNMm - bottomMarginMm) * MM_TO_PX;
+  const page1CapacityPx = (metrics.pageHeightMm - topPage1Mm - effectiveBottomMarginMm) * MM_TO_PX;
+  const pageNCapacityPx = (metrics.pageHeightMm - topPageNMm - effectiveBottomMarginMm) * MM_TO_PX;
   const minResultGapPx = metrics.minResultGapMm * MM_TO_PX;
 
   const getPageTopMm = (pIdx: number) => (pIdx === 0 ? topPage1Mm : topPageNMm);

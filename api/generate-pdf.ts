@@ -6,30 +6,22 @@ const MM_TO_PT = 72 / 25.4;
 const BORDER_INSET_MM = 8.5;
 const BORDER_STROKE_PT = 1.85;
 
-// Loads Tinos (exact metric-compatible clone of Times New Roman)
-// WITHOUT using !important or touching white-space/layout rules.
-const TIMES_FONT_HEAD = `
+// Ensures Google Fonts Tinos (Times New Roman twin) and Arimo (Arial twin)
+// are present in the PDF HTML without broken local-only @font-face overrides.
+const GOOGLE_FONTS_HEAD = `
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
-<style>
-  @font-face {
-    font-family: "Times New Roman";
-    src: local("Times New Roman"), local("Tinos");
-    font-weight: 400;
-    font-style: normal;
-  }
-  body {
-    font-family: "Times New Roman", "Tinos", Times, serif;
-  }
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
 `;
 
-function injectTimesFont(html: string): string {
-  if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, `${TIMES_FONT_HEAD}</head>`);
+function ensureFontsLinked(html: string): string {
+  if (/fonts\.googleapis\.com\/css2\?[^"]*Tinos/i.test(html) && /Arimo/i.test(html)) {
+    return html;
   }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${TIMES_FONT_HEAD}</head><body>${html}</body></html>`;
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, `${GOOGLE_FONTS_HEAD}</head>`);
+  }
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${GOOGLE_FONTS_HEAD}</head><body>${html}</body></html>`;
 }
 
 function parseHexColor(hex?: string) {
@@ -127,7 +119,7 @@ export default async function handler(req: any, res: any) {
     });
     const page = await context.newPage();
 
-    await page.setContent(injectTimesFont(html), { waitUntil: 'networkidle', timeout: 30000 });
+    await page.setContent(ensureFontsLinked(html), { waitUntil: 'networkidle', timeout: 30000 });
     await page.evaluate(`(async () => {
       if (document.fonts && document.fonts.ready) {
         await document.fonts.ready;

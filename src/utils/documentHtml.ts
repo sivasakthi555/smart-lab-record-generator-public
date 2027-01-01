@@ -58,7 +58,7 @@ export function getBodyFontStack(family: BodyFontFamily): string {
       return 'Calibri, "Segoe UI", Arial, sans-serif';
     case 'times':
     default:
-      return '"Times New Roman", Times, Georgia, serif';
+      return '"Tinos", "Times New Roman", Times, Georgia, serif';
   }
 }
 
@@ -410,7 +410,7 @@ export function getLabDocumentCss(
     position: absolute;
     left: ${metrics.borderInsetMm}mm;
     right: ${metrics.borderInsetMm}mm;
-    overflow: hidden;
+    overflow: visible;
   }
 
   .doc-page-result-anchor {
@@ -451,7 +451,7 @@ export function getLabDocumentCss(
     table-layout: fixed;
     margin: 0;
     border-bottom: 1.1pt solid #000000;
-    font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
+    font-family: "Arimo", Arial, Helvetica, "Liberation Sans", sans-serif;
     background: #ffffff;
   }
 
@@ -467,7 +467,7 @@ export function getLabDocumentCss(
     padding: 1.2mm 2.5mm 1.2mm 2.8mm !important;
     border-right: 1pt solid #000000;
     border-bottom: 1pt solid #000000;
-    font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
+    font-family: "Arimo", Arial, Helvetica, "Liberation Sans", sans-serif;
     font-size: ${template.headerMetaFontSizePt}pt;
     font-weight: 400;
     line-height: 1.15;
@@ -499,7 +499,7 @@ export function getLabDocumentCss(
   .doc-header-title-cell {
     width: ${titleWidth}%;
     padding: 2mm 4.5mm !important;
-    font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
+    font-family: "Arimo", Arial, Helvetica, "Liberation Sans", sans-serif;
     font-size: ${template.headerTitleFontSizePt}pt;
     font-weight: 700;
     line-height: 1.2;
@@ -672,7 +672,7 @@ export function getLabDocumentCss(
     font-family: ${bodyFont};
     font-size: ${codeSize}pt;
     font-weight: 400;
-    line-height: 1.19;
+    line-height: 1.25;
     color: #000000;
     background: transparent;
     border: none;
@@ -690,11 +690,11 @@ export function getLabDocumentCss(
   .doc-code-line {
     margin: 0;
     padding: 0;
-    min-height: 1.19em;
+    min-height: 1.25em;
     font-family: ${bodyFont};
     font-size: ${codeSize}pt;
     font-weight: 400;
-    line-height: 1.19;
+    line-height: 1.25;
     color: #000000;
     white-space: pre-wrap;
     overflow-wrap: break-word;
@@ -860,6 +860,9 @@ export function buildPaginatedPrintableHtml(
       break-after: auto;
       page-break-after: auto;
     }
+    .doc-page-flow {
+      overflow: visible;
+    }
     /* Hide placeholder italic gray hints in actual exported PDF */
     .doc-placeholder-text {
       display: none !important;
@@ -871,6 +874,9 @@ export function buildPaginatedPrintableHtml(
 <head>
   <meta charset="UTF-8" />
   <title>${safeTitle}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
   <style>
     ${getLabDocumentCss(settings, template)}
     ${printCss}
