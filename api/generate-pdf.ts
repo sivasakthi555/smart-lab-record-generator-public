@@ -6,29 +6,6 @@ const MM_TO_PT = 72 / 25.4;
 const BORDER_INSET_MM = 8.5;
 const BORDER_STROKE_PT = 1.85;
 
-const FONT_INJECTION = `
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Tinos:wght@400;700&display=swap" rel="stylesheet" />
-<style>
-  body, p, div, span, td, th, li, h1, h2, h3, h4, h5, h6 {
-    font-family: "Times New Roman", "Tinos", serif !important;
-  }
-  pre, code, pre *, code * {
-    font-family: "Courier New", "Courier Prime", monospace !important;
-    white-space: pre-wrap !important;
-    word-break: break-word !important;
-  }
-</style>
-`;
-
-function injectFonts(html: string): string {
-  if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, `${FONT_INJECTION}</head>`);
-  }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${FONT_INJECTION}</head><body>${html}</body></html>`;
-}
-
 function parseHexColor(hex?: string) {
   if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) {
     return rgb(0, 0, 0);
@@ -106,4 +83,59 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { html, border
+  const { html, borderOptions, filename } = req.body || {};
+  if (typeof html !== 'string' || !html.trim()) {
+    return res.status(400).json({ error: 'Missing document HTML payload.' });
+  }
+
+  const executablePath = await chromium.executablePath();
+  const browser = await playwrightChromium.launch({
+    headless: true,
+    executablePath,
+    args: chromium.args,
+  });
+
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 794, height: 1123 },
+    });
+    const page = await context.newPage();
+
+    await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
+    await page.evaluate(`(async () => {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      const images = Array.from(document.querySelectorAll('img'));
+      await Promise.all(
+        images.map((img) => {
+          if (img.complete) return Promise.resolve();
+          return new Promise((resolve) => {
+            img.addEventListener('load', resolve, { once: true });
+            img.addEventListener('error', resolve, { once: true });
+          });
+        })
+      );
+    })()`);
+
+    const rawPdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      preferCSSPageSize: true,
+      displayHeaderFooter: false,
+    });
+
+    const pdfBuffer = await stampPageBorders(rawPdf, borderOptions);
+    const safeName = sanitizeFilename(filename);
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(pdfBuffer);
+  } catch (err: any) {
+    console.error('[PDF Generation Error]', err);
+    return res.status(500).json({ error: err?.message || 'PDF generation failed.' });
+  } finally {
+    await browser.close();
+  }
+}
