@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import {
   DEFAULT_LAYOUT_SETTINGS,
@@ -31,6 +32,7 @@ export function LivePreview({
 }: LivePreviewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
+  const lastMeasureSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const [pages, setPages] = useState<PaginatedPage[]>([]);
   const [zoomMode, setZoomMode] = useState<'fit' | number>('fit');
   const [containerWidth, setContainerWidth] = useState(640);
@@ -71,10 +73,55 @@ export function LivePreview({
     return () => window.clearTimeout(timer);
   }, [units, settings, template]);
 
+  // Re-measure when web fonts finish loading (prevents stale line-height metrics)
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts?.ready) return;
+    let cancelled = false;
+    document.fonts.ready.then(() => {
+      if (!cancelled) setMeasureTick((t) => t + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [template.bodyFontFamily]);
+
+  // Re-measure whenever the offscreen sandbox changes size (e.g. CSS load,
+  // image decode, font swap, or visibility change from display:none).
+  useEffect(() => {
+    const el = measureRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.round(entry.contentRect.width);
+        const h = Math.round(entry.contentRect.height);
+        const prev = lastMeasureSizeRef.current;
+        if (Math.abs(w - prev.w) > 1 || Math.abs(h - prev.h) > 1) {
+          lastMeasureSizeRef.current = { w, h };
+          if (w > 0 && h > 0) {
+            setMeasureTick((t) => t + 1);
+          }
+        }
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // Execute exact shared pagination engine against real DOM heights
   const runPagination = useCallback(() => {
     const container = measureRef.current;
     if (!container) return;
+
+    // Never overwrite pagination with 0px measurements while layout is hidden
+    const rect = container.getBoundingClientRect();
+    if (debouncedState.units.length > 0 && (rect.width <= 0 || rect.height <= 0)) {
+      return;
+    }
+
+    lastMeasureSizeRef.current = {
+      w: Math.round(rect.width),
+      h: Math.round(rect.height),
+    };
 
     const imgs = Array.from(container.querySelectorAll('img'));
     const pendingImgs = imgs.filter((img) => !img.complete || img.naturalWidth === 0);
@@ -184,21 +231,26 @@ export function LivePreview({
         </div>
       </div>
 
-      {/* Offscreen exact-width measurement sandbox (matches inner width dynamically) */}
-      <div
-        aria-hidden="true"
-        className="doc-root pointer-events-none fixed -left-[10000px] top-0 opacity-0"
-        style={{ width: `${metrics.innerWidthMm}mm` }}
-        ref={measureRef}
-      >
-        {debouncedState.units.map((unit) => (
+      {/* Offscreen exact-width measurement sandbox portaled to document.body so it
+          always measures real heights even when the preview pane is hidden (< lg) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
           <div
-            key={unit.key}
-            className={unit.padded ? 'doc-body-pad' : ''}
-            dangerouslySetInnerHTML={{ __html: unit.html }}
-          />
-        ))}
-      </div>
+            aria-hidden="true"
+            className="doc-root pointer-events-none fixed -left-[10000px] top-0 opacity-0"
+            style={{ width: `${metrics.innerWidthMm}mm` }}
+            ref={measureRef}
+          >
+            {debouncedState.units.map((unit) => (
+              <div
+                key={unit.key}
+                className={unit.padded ? 'doc-body-pad' : ''}
+                dangerouslySetInnerHTML={{ __html: unit.html }}
+              />
+            ))}
+          </div>,
+          document.body,
+        )}
 
       {/* Paginated A4 pages viewport */}
       <div ref={scrollContainerRef} className="flex-1 overflow-auto px-4 py-6">
