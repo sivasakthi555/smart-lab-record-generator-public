@@ -1,4 +1,3 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
 import chromium from '@sparticuz/chromium';
 import { chromium as playwrightChromium } from 'playwright-core';
 import { PDFDocument, rgb } from 'pdf-lib';
@@ -79,7 +78,7 @@ async function stampPageBorders(pdfBytes: Uint8Array, borderOptions: any) {
   return Buffer.from(await pdfDoc.save());
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -103,7 +102,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const page = await context.newPage();
 
     await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
-    await page.evaluate(async () => {
+    await page.evaluate(`(async () => {
       if (document.fonts && document.fonts.ready) {
         await document.fonts.ready;
       }
@@ -115,9 +114,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             img.addEventListener('load', resolve, { once: true });
             img.addEventListener('error', resolve, { once: true });
           });
-        }),
+        })
       );
-    });
+    })()`);
 
     const rawPdf = await page.pdf({
       format: 'A4',
