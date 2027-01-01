@@ -56,6 +56,12 @@ interface GeminiLabRecordOutput {
   questions?: unknown;
 }
 
+const MODELS_TO_TRY = [
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
+];
+
 function stripJsonFences(raw: string): string {
   const trimmed = raw.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
@@ -70,6 +76,58 @@ function parseRequestBody(raw: unknown): AutoGenerateBody {
     return raw as AutoGenerateBody;
   }
   return {};
+}
+
+function isRetryableOverloadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.toLowerCase().includes('high demand') ||
+    msg.toLowerCase().includes('overloaded') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED')
+  );
+}
+
+function toFriendlyErrorMessage(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+
+  if (
+    raw.includes('503') ||
+    raw.includes('UNAVAILABLE') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded')
+  ) {
+    return {
+      status: 503,
+      message: 'AI service is busy right now. Please wait a few seconds and try again.',
+    };
+  }
+
+  if (raw.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')) {
+    return {
+      status: 429,
+      message: 'AI request limit reached. Please wait a moment or try again with your own Gemini API key.',
+    };
+  }
+
+  if (raw.includes('401') || raw.includes('403') || lower.includes('api key')) {
+    return {
+      status: 401,
+      message: 'Invalid Gemini API key. Please check your key and try again.',
+    };
+  }
+
+  return {
+    status: 500,
+    message: 'Could not process your lab files right now. Please try again.',
+  };
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -215,15 +273,36 @@ ${textParts.join('\n\n') || '(No text/code files extracted — infer structure f
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
-      contents: [{ role: 'user', parts: contentParts }],
-      config: { responseMimeType: 'application/json' },
-    });
+    let rawText = '';
+    let lastError: unknown = null;
 
-    const rawText = response.text || '';
+    for (const model of MODELS_TO_TRY) {
+      const maxAttempts = model === MODELS_TO_TRY[0] ? 2 : 1;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents: [{ role: 'user', parts: contentParts }],
+            config: { responseMimeType: 'application/json' },
+          });
+          rawText = response.text || '';
+          if (rawText.trim()) break;
+          lastError = new Error('Gemini returned an empty response.');
+        } catch (err) {
+          lastError = err;
+          if (!isRetryableOverloadError(err)) {
+            throw err;
+          }
+          if (attempt < maxAttempts) {
+            await delay(1500);
+          }
+        }
+      }
+      if (rawText.trim()) break;
+    }
+
     if (!rawText.trim()) {
-      throw new Error('Gemini returned an empty response.');
+      throw lastError || new Error('Gemini returned an empty response.');
     }
 
     const parsed = JSON.parse(stripJsonFences(rawText)) as GeminiLabRecordOutput;
@@ -324,8 +403,7 @@ ${textParts.join('\n\n') || '(No text/code files extracted — infer structure f
     res.status(200).json({ record });
   } catch (err) {
     console.error('[auto-generate error]', err instanceof Error ? err.message : 'unknown');
-    const message =
-      err instanceof Error ? err.message : 'Failed to organize lab record files.';
-    res.status(500).json({ error: message });
+    const { status, message } = toFriendlyErrorMessage(err);
+    res.status(status).json({ error: message });
   }
 }
